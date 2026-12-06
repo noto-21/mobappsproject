@@ -23,6 +23,7 @@ class EditItemActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Initialize Room database and repository
         val db = WhereItDatabase.getInstance(this)
         val repository = SpotRepository(db.spotItemDao())
 
@@ -47,6 +48,7 @@ class EditItemActivity : AppCompatActivity() {
                 }
             }
 
+            // Render once the item finishes loading from the database
             val loadedItem = item
             if (loadedItem != null) WhereItTheme(darkTheme = darkMode) {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -64,6 +66,7 @@ class EditItemActivity : AppCompatActivity() {
                             updatedDueDate,
                             updatedLocation,
                             updatedLat,
+                            // Persist updated fields in a coroutine, notify user, and close Activity
                             updatedLon -> lifecycleScope.launch {
                                 repository.update(
                                     loadedItem.copy(

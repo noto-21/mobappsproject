@@ -25,11 +25,13 @@ import kotlin.coroutines.resume
 
 class LocationService(private val context: Context)
 {
+    // Google Play Services client for fused GPS/Wi-Fi/cell location fixe
     private val fusedLocationClient: FusedLocationProviderClient =
             LocationServices.getFusedLocationProviderClient(context)
 
     private var currentTimestamp: Long = 0L
 
+    // Requests a single high-accuracy GPS fix asynchronously using coroutines
     @SuppressLint("MissingPermission")
     suspend fun getCurrentLocation(): Location?
     {
@@ -90,6 +92,7 @@ class LocationService(private val context: Context)
         return fullLine ?: feature
     }
 
+    // Forward geocoding: converts a search query or raw "lat, lon" string into coordinates
     suspend fun getCoordinates(query: String): Pair<Double, Double>?
     {
         val trimmed = query.trim()
@@ -102,6 +105,7 @@ class LocationService(private val context: Context)
         return coords
     }
 
+    // Validates and parses strings formatted as "lat, lon" or "lat lon" within valid Earth bounds
     private fun parseLatLng(input: String): Pair<Double, Double>?
     {
         val match = Regex("""^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$""").matchEntire(input)
@@ -114,6 +118,7 @@ class LocationService(private val context: Context)
         return if (lat in -90.0..90.0 && lon in -180.0..180.0) lat to lon else null
     }
 
+    // Fallback forward geocoding via OpenStreetMap's Nominatim REST API
     private suspend fun getCoordinatesFromOpenStreetMap(query: String): Pair<Double, Double>? =
             withContext(Dispatchers.IO)
             {
@@ -151,6 +156,7 @@ class LocationService(private val context: Context)
                 }
             }
 
+    // Primary forward geocoding via Android Geocoder
     private suspend fun getCoordinatesFromGeocoder(query: String): Pair<Double, Double>? =
             withContext(Dispatchers.IO)
             {
@@ -199,6 +205,7 @@ class LocationService(private val context: Context)
                 }
             }
 
+    // Fallback reverse geocoding via OpenStreetMap's Nominatim REST API
     private suspend fun getAddressFromOpenStreetMap(location: Location): String? =
             withContext(Dispatchers.IO)
             {
@@ -241,6 +248,7 @@ class LocationService(private val context: Context)
                 }
             }
 
+    // Primary reverse geocoding via Android Geocoder
     private suspend fun getAddressFromGeocoder(location: Location): String? =
             withContext(Dispatchers.IO)
             {

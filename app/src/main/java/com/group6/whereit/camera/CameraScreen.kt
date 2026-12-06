@@ -72,6 +72,7 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
 
+    //Permission Tracking and helper functions
     val requiredPermissions = remember {
         arrayOf(
             Manifest.permission.CAMERA,
@@ -97,6 +98,7 @@ fun CameraScreen(
         )
     }
 
+    // Tracks if permission request came from a user tap (used to detect "Don't ask again")
     var requestedFromButton by remember { mutableStateOf(false) }
     var hadRationaleBeforeRequest by remember { mutableStateOf(false) }
 
@@ -120,7 +122,7 @@ fun CameraScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-
+    // Handles the OS permission popup results and redirects to App Settings if permanently denied
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -167,12 +169,14 @@ fun CameraScreen(
         permissionLauncher.launch(missingPermissions)
     }
 
+    // Automatically prompt for missing permissions on first launch
     LaunchedEffect(Unit) {
         if (!hasCameraPermission || !hasAudioPermission || !hasLocationPermission) {
             requestAllPermissions(fromButton = false)
         }
     }
 
+    // Block camera preview and show a prompt screen until Camera permission is granted
     if (!hasCameraPermission) {
         Column(
             modifier = modifier
@@ -195,6 +199,7 @@ fun CameraScreen(
         return
     }
 
+    //Set up CameraX and capture state
     val controller = remember {
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE)
@@ -238,6 +243,7 @@ fun CameraScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        // Embeds legacy Android View (PreviewView) into Jetpack Compose
         AndroidView(
             factory = { ctx -> PreviewView(ctx).apply { this.controller = controller } },
             modifier = Modifier.fillMaxSize()
@@ -400,6 +406,7 @@ fun CameraScreen(
     }
 }
 
+// Unwraps ContextWrappers to retrieve the underlying Activity.
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

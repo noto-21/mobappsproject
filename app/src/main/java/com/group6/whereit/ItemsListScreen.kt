@@ -74,6 +74,7 @@ fun ItemsListScreen(
                 Text("No items yet. Tap + to add one.", Modifier.padding(16.dp))
             }
         } else {
+            // Scrollable list of saved items
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -123,6 +124,7 @@ private fun SpotItemCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Load thumbnail from internal file storage using Coil if a path exists
                 if (item.photoPath.isNotBlank()) {
                     AsyncImage(
                         model = File(item.photoPath),
@@ -135,6 +137,7 @@ private fun SpotItemCard(
                     Spacer(Modifier.width(12.dp))
                 }
 
+                // Item metadata: description (with pin badge), saved date, optional due date & location
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = (if (item.isPinned) "📌 " else "") + item.description,
@@ -159,6 +162,7 @@ private fun SpotItemCard(
                 }
             }
 
+            // Card action buttons for pinning/unpinning and deleting
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End

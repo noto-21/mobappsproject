@@ -17,6 +17,7 @@ import java.io.File
  */
 @Composable
 fun CameraFlow(
+    // Callback passed from the parent to persist the new item in the database
     onItemSaved: (
         mediaPath: String,
         isVideo: Boolean,
@@ -28,8 +29,12 @@ fun CameraFlow(
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Grab the current Android Context so we can display Toast notifications
     val context = LocalContext.current
+    // Hold the file path of the captured photo/video.
+    // rememberSaveable ensures this survives configuration changes (like screen rotation).
     var mediaPath by rememberSaveable { mutableStateOf<String?>(null) }
+    // Track whether the captured file is a video or a still image
     var isVideo by rememberSaveable { mutableStateOf(false) }
 
     val currentPath = mediaPath
@@ -37,6 +42,7 @@ fun CameraFlow(
     if (currentPath == null) {
         CameraScreen(
             onMediaCaptured = { path, video ->
+                // Save the file path and media type, triggering the else statement
                 mediaPath = path
                 isVideo = video
             },
