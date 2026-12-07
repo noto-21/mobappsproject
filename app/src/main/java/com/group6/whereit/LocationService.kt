@@ -23,12 +23,17 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.coroutines.resume
 
+/**
+ * Handles asynchronous GPS retrieval and dual-layer forward/reverse geocoding
+ * (Android Geocoder primary, OpenStreetMap Nominatim fallback).
+ */
 class LocationService(private val context: Context)
 {
-    // Google Play Services client for fused GPS/Wi-Fi/cell location fixe
+    // Google Play Services client for fused GPS/Wi-Fi/cell location fixes
     private val fusedLocationClient: FusedLocationProviderClient =
             LocationServices.getFusedLocationProviderClient(context)
 
+    // Tracks the timestamp associated with a captured location
     private var currentTimestamp: Long = 0L
 
     // Requests a single high-accuracy GPS fix asynchronously using coroutines
@@ -51,7 +56,7 @@ class LocationService(private val context: Context)
 
     /**
      * Resolves (latitude, longitude) to the nearest human-readable place or street address.
-     * Only falls back to formatted "lat, lon" coordinates if all geocoding services fail.
+     * Falls back to formatted "lat, lon" coordinates if all geocoding services fail.
      */
     suspend fun resolveLocationName(latitude: Double, longitude: Double): String
     {
@@ -63,6 +68,7 @@ class LocationService(private val context: Context)
                 ?: String.format(Locale.US, "%.5f, %.5f", latitude, longitude)
     }
 
+    // Reverse geocodes a Location using Android Geocoder first, then OpenStreetMap as a fallback
     suspend fun getAddress(location: Location): String?
     {
         val address = getAddressFromGeocoder(location) ?: getAddressFromOpenStreetMap(location)
@@ -98,6 +104,7 @@ class LocationService(private val context: Context)
         val trimmed = query.trim()
         if (trimmed.isBlank()) return null
 
+        // Return immediately if the user typed raw coordinates directly
         parseLatLng(trimmed)?.let { return it }
 
         val coords = getCoordinatesFromGeocoder(trimmed) ?: getCoordinatesFromOpenStreetMap(trimmed)
@@ -127,6 +134,7 @@ class LocationService(private val context: Context)
                     val encoded = URLEncoder.encode(query, "UTF-8")
                     val url = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=$encoded")
                     val connection = url.openConnection() as HttpURLConnection
+                    // Nominatim requires a custom User-Agent identifying the app
                     connection.setRequestProperty("User-Agent", "WhereIt-StudentApp/1.0 (Ontario Tech SOFE 4640)")
                     connection.connectTimeout = 5000
                     connection.readTimeout = 5000
@@ -156,7 +164,7 @@ class LocationService(private val context: Context)
                 }
             }
 
-    // Primary forward geocoding via Android Geocoder
+    // Primary forward geocoding via Android Geocoder (async API on Android 13+, legacy fallback below)
     private suspend fun getCoordinatesFromGeocoder(query: String): Pair<Double, Double>? =
             withContext(Dispatchers.IO)
             {
@@ -229,6 +237,7 @@ class LocationService(private val context: Context)
                         val placeName = json.optString("name").trim().ifBlank { null }
                         val displayName = json.optString("display_name").trim().ifBlank { null }
 
+                        // Prepend distinct place name when not already at the start of display_name
                         when {
                             placeName != null && displayName != null &&
                                     !displayName.startsWith(placeName, ignoreCase = true) -> "$placeName, $displayName"
@@ -248,7 +257,7 @@ class LocationService(private val context: Context)
                 }
             }
 
-    // Primary reverse geocoding via Android Geocoder
+    // Primary reverse geocoding via Android Geocoder (async API on Android 13+, legacy fallback below)
     private suspend fun getAddressFromGeocoder(location: Location): String? =
             withContext(Dispatchers.IO)
             {
@@ -296,11 +305,13 @@ class LocationService(private val context: Context)
                 }
             }
 
+    // Updates the stored location timestamp (defaults to current epoch time in ms)
     fun setTimestamp(timestamp: Long = System.currentTimeMillis())
     {
         this.currentTimestamp = timestamp
     }
 
+    // Returns the last recorded location timestamp in ms
     fun getTimestamp(): Long
     {
         return currentTimestamp

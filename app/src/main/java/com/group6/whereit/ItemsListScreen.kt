@@ -43,6 +43,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Main library screen displaying all saved items for the signed-in user.
+ * Supports opening items for editing, pinning, deleting, and launching the camera to add new ones.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemsListScreen(
@@ -53,7 +57,7 @@ fun ItemsListScreen(
 ) {
     val context = LocalContext.current
 
-    // Live list from the database. Updates automatically when data changes.
+    // Live list from the database; updates automatically when Room emits changes
     val items by repository.getUserItems(userId).collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
@@ -66,6 +70,7 @@ fun ItemsListScreen(
         }
     ) { padding ->
         if (items.isEmpty()) {
+            // Empty state shown when the user has no saved items
             Box(
                 Modifier
                     .fillMaxSize()
@@ -74,7 +79,7 @@ fun ItemsListScreen(
                 Text("No items yet. Tap + to add one.", Modifier.padding(16.dp))
             }
         } else {
-            // Scrollable list of saved items
+            // Scrollable list of saved items keyed by Room ID for efficient recomposition
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -86,6 +91,7 @@ fun ItemsListScreen(
                     SpotItemCard(
                         item = item,
                         onClick = {
+                            // Launch EditItemActivity with the selected item's database ID
                             val intent = Intent(context, EditItemActivity::class.java)
                             intent.putExtra("item_id", item.id)
                             context.startActivity(intent)
@@ -99,6 +105,9 @@ fun ItemsListScreen(
     }
 }
 
+/**
+ * Displays a single saved item card with its thumbnail, metadata, and pin/delete actions.
+ */
 @Composable
 private fun SpotItemCard(
     item: SpotItem,
@@ -106,8 +115,10 @@ private fun SpotItemCard(
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
+    // Format creation timestamp into a short readable date/time string
     val date = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(item.timestamp))
 
+    // Prefer the resolved place name; fall back to formatted coordinates if available
     val displayLocation = item.locationName?.takeIf { it.isNotBlank() }
             ?: if (item.latitude != null && item.longitude != null) {
                 String.format(Locale.US, "%.4f, %.4f", item.latitude, item.longitude)

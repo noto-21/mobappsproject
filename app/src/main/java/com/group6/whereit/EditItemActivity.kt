@@ -18,6 +18,10 @@ import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import androidx.activity.enableEdgeToEdge
 
+/**
+ * Activity for viewing and editing an existing saved item.
+ * Loads the item from Room using the "item_id" Intent extra and reuses ItemCreationScreen in edit mode.
+ */
 class EditItemActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,28 +31,29 @@ class EditItemActivity : AppCompatActivity() {
         val db = WhereItDatabase.getInstance(this)
         val repository = SpotRepository(db.spotItemDao())
 
-        // Same pattern as lab2: read the ID from the Intent
+        // Read the target item's Room ID passed from ItemsListScreen
         val itemId = intent.getLongExtra("item_id", -1L)
 
-        // Use the same dark/light choice as the main screen's toggle
+        // Match the user's saved dark/light theme preference (defaulting to system setting)
         val prefs = getSharedPreferences("whereit_prefs", MODE_PRIVATE)
         val systemDark = (resources.configuration.uiMode and
                 Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val darkMode = prefs.getBoolean("dark_mode", systemDark)
 
+        // Draw content behind system bars for edge-to-edge layout
         enableEdgeToEdge()
 
         setContent {
             var item by remember { mutableStateOf<SpotItem?>(null) }
 
-            // Fetch the item from Room when the Activity opens
+            // Fetch the item asynchronously from Room when the Activity opens
             LaunchedEffect(itemId) {
                 if (itemId != -1L) {
                     item = repository.getById(itemId)
                 }
             }
 
-            // Render once the item finishes loading from the database
+            // Render the edit form once the item finishes loading from the database
             val loadedItem = item
             if (loadedItem != null) WhereItTheme(darkTheme = darkMode) {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -56,37 +61,37 @@ class EditItemActivity : AppCompatActivity() {
                         mediaPath = loadedItem.photoPath,
                         isVideo = loadedItem.isVideo,
                         initialDescription = loadedItem.description,
-                        initialDueDate = loadedItem.dueDate, // or loadedItem.dueDateMillis
+                        initialDueDate = loadedItem.dueDate,
                         initialLocation = loadedItem.locationName,
                         initialLatitude = loadedItem.latitude,
                         initialLongitude = loadedItem.longitude,
                         isEditing = true,
+                        // Persist updated fields in Room, confirm via Toast, and close the Activity
                         onSave = {
-                            updatedDescription,
-                            updatedDueDate,
-                            updatedLocation,
-                            updatedLat,
-                            // Persist updated fields in a coroutine, notify user, and close Activity
-                            updatedLon -> lifecycleScope.launch {
-                                repository.update(
-                                    loadedItem.copy(
-                                        description = updatedDescription,
-                                        dueDate = updatedDueDate,
-                                        locationName = updatedLocation,
-                                        latitude = updatedLat,
-                                        longitude = updatedLon
-                                    )
+                                updatedDescription,
+                                updatedDueDate,
+                                updatedLocation,
+                                updatedLat,
+                                updatedLon -> lifecycleScope.launch {
+                            repository.update(
+                                loadedItem.copy(
+                                    description = updatedDescription,
+                                    dueDate = updatedDueDate,
+                                    locationName = updatedLocation,
+                                    latitude = updatedLat,
+                                    longitude = updatedLon
                                 )
-                                Toast.makeText(
-                                    this@EditItemActivity,
-                                    "Saved: $updatedDescription",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                finish()
-                            }
+                            )
+                            Toast.makeText(
+                                this@EditItemActivity,
+                                "Saved: $updatedDescription",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            finish()
+                        }
                         },
                         onRetake = {
-                            // Acts as the Back/Cancel button in edit mode
+                            // Acts as the Back/Cancel button when editing an existing item
                             finish()
                         },
                         modifier = Modifier.padding(innerPadding)

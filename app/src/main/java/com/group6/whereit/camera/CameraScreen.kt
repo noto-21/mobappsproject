@@ -72,7 +72,7 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
 
-    //Permission Tracking and helper functions
+    // Permissions required across capture, audio recording, and GPS tagging
     val requiredPermissions = remember {
         arrayOf(
             Manifest.permission.CAMERA,
@@ -82,9 +82,11 @@ fun CameraScreen(
         )
     }
 
+    // Returns true if the given runtime permission is currently granted
     fun checkPermission(permission: String): Boolean =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+    // Live permission states driving UI gating
     var hasCameraPermission by remember {
         mutableStateOf(checkPermission(Manifest.permission.CAMERA))
     }
@@ -98,10 +100,11 @@ fun CameraScreen(
         )
     }
 
-    // Tracks if permission request came from a user tap (used to detect "Don't ask again")
+    // Tracks whether a request came from a button tap to detect "Don't ask again" denials
     var requestedFromButton by remember { mutableStateOf(false) }
     var hadRationaleBeforeRequest by remember { mutableStateOf(false) }
 
+    // Syncs Compose permission states with current system settings
     fun refreshPermissions() {
         hasCameraPermission = checkPermission(Manifest.permission.CAMERA)
         hasAudioPermission = checkPermission(Manifest.permission.RECORD_AUDIO)
@@ -110,7 +113,7 @@ fun CameraScreen(
                         checkPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
-    // Re-check permissions if the user grants them in Android App Settings and comes back
+    // Re-check permissions when returning from Android App Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -122,7 +125,8 @@ fun CameraScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-    // Handles the OS permission popup results and redirects to App Settings if permanently denied
+
+    // Processes OS permission results and redirects to App Settings if permanently denied
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -137,7 +141,7 @@ fun CameraScreen(
             val hasRationaleAfter = activity != null &&
                     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
 
-            // Android suppressed the popup because the permission was permanently denied
+            // Both rationale checks false means Android suppressed the dialog (permanently denied)
             if (!hadRationaleBeforeRequest && !hasRationaleAfter) {
                 Toast.makeText(
                     context,
@@ -154,6 +158,7 @@ fun CameraScreen(
         requestedFromButton = false
     }
 
+    // Requests only the permissions that are not yet granted
     fun requestAllPermissions(fromButton: Boolean) {
         val missingPermissions = requiredPermissions.filter { !checkPermission(it) }.toTypedArray()
         if (missingPermissions.isEmpty()) {
@@ -169,14 +174,14 @@ fun CameraScreen(
         permissionLauncher.launch(missingPermissions)
     }
 
-    // Automatically prompt for missing permissions on first launch
+    // Prompt for any missing permissions automatically when the screen opens
     LaunchedEffect(Unit) {
         if (!hasCameraPermission || !hasAudioPermission || !hasLocationPermission) {
             requestAllPermissions(fromButton = false)
         }
     }
 
-    // Block camera preview and show a prompt screen until Camera permission is granted
+    // Show a fallback permission prompt until Camera access is granted
     if (!hasCameraPermission) {
         Column(
             modifier = modifier
@@ -199,21 +204,23 @@ fun CameraScreen(
         return
     }
 
-    //Set up CameraX and capture state
+    // CameraX controller initialized for photo capture by default
     val controller = remember {
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE)
         }
     }
 
+    // Capture mode and active recording state
     var isVideoMode by remember { mutableStateOf(false) }
     var isCapturing by remember { mutableStateOf(false) }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var isFinalizingVideo by remember { mutableStateOf(false) }
-    // for remembering video after pressing stop
+    // Non-Compose reference so onDispose can safely stop an in-progress recording
     val recordingHolder = remember { arrayOfNulls<Recording>(1) }
 
+    // Switch CameraX use cases whenever the user toggles between Photo and Video mode
     LaunchedEffect(isVideoMode) {
         controller.setEnabledUseCases(
             if (isVideoMode) CameraController.VIDEO_CAPTURE
@@ -221,6 +228,7 @@ fun CameraScreen(
         )
     }
 
+    // Bind camera to the composable lifecycle and release hardware on exit
     DisposableEffect(lifecycleOwner) {
         controller.bindToLifecycle(lifecycleOwner)
         onDispose {
@@ -229,7 +237,7 @@ fun CameraScreen(
         }
     }
 
-    // Live timer while recording
+    // Increments elapsed recording time every second while a video is being recorded
     LaunchedEffect(activeRecording) {
         if (activeRecording != null) {
             recordingSeconds = 0
@@ -243,13 +251,13 @@ fun CameraScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Embeds legacy Android View (PreviewView) into Jetpack Compose
+        // Hosts CameraX's PreviewView inside Jetpack Compose
         AndroidView(
             factory = { ctx -> PreviewView(ctx).apply { this.controller = controller } },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top recording badge when recording
+        // Top recording indicator badge with MM:SS timer
         if (activeRecording != null) {
             val mins = recordingSeconds / 60
             val secs = recordingSeconds % 60
@@ -265,7 +273,7 @@ fun CameraScreen(
             )
         }
 
-        // Bottom controls: Mode selector + Shutter/Record button
+        // Bottom overlay: Photo/Video mode toggle and primary capture button
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -274,7 +282,7 @@ fun CameraScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hide mode switcher while actively recording
+            // Hide mode switcher while actively recording to prevent mid-capture mode changes
             if (activeRecording == null) {
                 val chipColors = FilterChipDefaults.filterChipColors(
                     containerColor = Color.Black.copy(alpha = 0.6f),
@@ -303,7 +311,7 @@ fun CameraScreen(
             }
 
             if (!isVideoMode) {
-                // Photo capture mode
+                // Photo capture: saves a timestamped JPEG into private app storage
                 Button(
                     onClick = {
                         isCapturing = true
@@ -336,11 +344,12 @@ fun CameraScreen(
                     Text(if (isCapturing) "Saving..." else "Take Photo")
                 }
             } else {
-                // Video capture mode
+                // Video capture: toggles start/stop and saves a timestamped MP4 into private storage
                 val isRecording = activeRecording != null
                 Button(
                     onClick = {
                         if (isRecording) {
+                            // Triggers asynchronous encoding; completion is handled in VideoRecordEvent.Finalize
                             isFinalizingVideo = true
                             activeRecording?.stop()
                         } else {
@@ -368,6 +377,7 @@ fun CameraScreen(
                                         if (!event.hasError()) {
                                             onMediaCaptured(file.absolutePath, true)
                                         } else {
+                                            // Remove corrupted/incomplete file on failure
                                             file.delete()
                                             android.util.Log.e(
                                                 "WhereItCamera",
@@ -406,7 +416,7 @@ fun CameraScreen(
     }
 }
 
-// Unwraps ContextWrappers to retrieve the underlying Activity.
+// Recursively unwraps ContextWrappers to retrieve the hosting Activity for rationale checks.
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

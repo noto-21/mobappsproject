@@ -20,6 +20,10 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 
+/**
+ * Interactive embedded Google Map displaying a single item's location pin.
+ * Allows users to refine coordinates by tapping POIs or arbitrary map spots.
+ */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 fun ItemMap(
@@ -29,15 +33,19 @@ fun ItemMap(
     onLocationPicked: (lat: Double, lon: Double, placeName: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Map instance, active pin, and flag to snap camera on first load vs. animate on updates
     var googleMap by remember { mutableStateOf<GoogleMap?>(null) }
     var marker by remember { mutableStateOf<Marker?>(null) }
     var hasInitializedCamera by remember { mutableStateOf(false) }
 
+    // Keeps GoogleMap click listeners pointing to the latest callback across recompositions
     val latestOnLocationPicked by rememberUpdatedState(onLocationPicked)
 
+    // Bridges SupportMapFragment into Jetpack Compose
     AndroidFragment<SupportMapFragment>(
         modifier = modifier,
         onUpdate = { mapFragment ->
+            // Prevent parent scrollable containers from intercepting vertical map drag gestures
             val container = mapFragment.view as? ViewGroup
             if (container != null && container.findViewWithTag<View>("map_touch_interceptor") == null) {
                 val touchInterceptor = View(container.context).apply {
@@ -59,7 +67,9 @@ fun ItemMap(
                 container.addView(touchInterceptor)
             }
 
+            // Initialize GoogleMap asynchronously and bind tap listeners
             mapFragment.getMapAsync { map ->
+                // Reset local state if the underlying GoogleMap instance was recreated
                 if (googleMap !== map) {
                     marker = null
                     hasInitializedCamera = false
@@ -96,6 +106,7 @@ fun ItemMap(
             currentMarker.position = position
         }
 
+        // Jump directly to position on initial load; smoothly animate subsequent updates
         if (!hasInitializedCamera) {
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(position, 15f))
             hasInitializedCamera = true

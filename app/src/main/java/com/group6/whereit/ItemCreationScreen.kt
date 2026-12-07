@@ -64,6 +64,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 
+/**
+ * Form screen for creating a new item or editing an existing one.
+ * Displays the captured photo/video preview, description (with speech-to-text),
+ * optional due date/time, and GPS/geocoded location with an interactive map.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemCreationScreen(
@@ -90,6 +95,7 @@ fun ItemCreationScreen(
     val scope = rememberCoroutineScope()
     val locationService = remember { LocationService(context) }
 
+    // Core item fields persisted across configuration changes
     var description by rememberSaveable(initialDescription) {
         mutableStateOf(initialDescription)
     }
@@ -103,11 +109,12 @@ fun ItemCreationScreen(
         mutableStateOf(initialLongitude)
     }
 
+    // Two-step due date/time picker dialog state
     var showDatePicker by remember { mutableStateOf(false) }
-    // date chosen in the date picker, waiting for the optional time step
+    // Date chosen in step 1, waiting for the optional time step
     var pendingDate by remember { mutableStateOf<Long?>(null) }
 
-    // LOCATION: readable address/place name shown in the text field + the coordinates behind it
+    // Location state: human-readable text, async loading flags, and active reverse-geocode job
     var locationText by rememberSaveable(initialLocation) {
         mutableStateOf(initialLocation ?: "")
     }
@@ -115,18 +122,18 @@ fun ItemCreationScreen(
     var isGeocoding by remember { mutableStateOf(false) }
     var reverseGeocodeJob by remember { mutableStateOf<Job?>(null) }
 
-    // true once the user types their own location (or the item already has a saved one),
-    // so the automatic current-location lookup never overwrites it
+    // True once the user enters/picks a location (or edits an item with one) so auto-GPS won't overwrite it
     var userEnteredLocation by rememberSaveable(initialLocation) {
         mutableStateOf(!initialLocation.isNullOrBlank())
     }
 
-    // remembers whether the lookup waiting on the permission popup came from the button
+    // Tracks whether a pending permission request was triggered by the "Use current location" button
     var pendingReplace by remember { mutableStateOf(false) }
 
-    // true only when the user manually types in the location field
+    // True only when the user manually types in the location field to trigger debounced forward geocoding
     var shouldGeocodeText by remember { mutableStateOf(false) }
 
+    // Forward-geocodes a typed address/query into latitude and longitude for the map pin
     suspend fun geocodeLocationText(rawQuery: String) {
         val query = rawQuery.trim()
         if (query.length < 3) return
@@ -143,6 +150,7 @@ fun ItemCreationScreen(
         }
     }
 
+    // Debounces forward geocoding so typed edits don't fire a network lookup on every keystroke
     LaunchedEffect(locationText, shouldGeocodeText) {
         if (!shouldGeocodeText) return@LaunchedEffect
 
@@ -154,8 +162,8 @@ fun ItemCreationScreen(
         shouldGeocodeText = false
     }
 
-    // gets the current location and resolves it to the nearest named place/address
-    // replaceTypedText = true only when the user taps "Use current location"
+    // Fetches a live GPS fix and resolves it to the nearest place/street address.
+    // replaceTypedText = true only when explicitly requested via "Use current location".
     fun fetchCurrentLocation(replaceTypedText: Boolean) {
         scope.launch {
             isLocating = true
@@ -163,8 +171,7 @@ fun ItemCreationScreen(
                 val location = locationService.getCurrentLocation()
 
                 if (location != null) {
-                    // the lookup takes a few seconds; if the user started typing in the meantime,
-                    // keep what they typed and don't replace it
+                    // Guard against overwriting text the user started typing while GPS was resolving
                     if (replaceTypedText || !userEnteredLocation) {
                         reverseGeocodeJob?.cancel()
                         latitude = location.latitude
@@ -185,6 +192,7 @@ fun ItemCreationScreen(
         }
     }
 
+    // Handles the runtime location permission dialog result
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -201,7 +209,7 @@ fun ItemCreationScreen(
         }
     }
 
-    // checks permission first, then gets the location
+    // Checks location permissions before requesting a GPS fix
     fun requestCurrentLocation(replaceTypedText: Boolean) {
         pendingReplace = replaceTypedText
         val hasPermission =
@@ -223,7 +231,7 @@ fun ItemCreationScreen(
     }
 
     // On new items, automatically fetch the current location.
-    // On edited items that have saved coordinates but no saved location name, resolve the name.
+    // On edited items with saved coordinates but no place name, reverse-geocode the name.
     LaunchedEffect(Unit) {
         if (!isEditing && latitude == null && locationText.isBlank()) {
             requestCurrentLocation(replaceTypedText = false)
@@ -237,6 +245,7 @@ fun ItemCreationScreen(
         }
     }
 
+    // Receives spoken text from Android's speech recognizer and appends it to the description
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -244,11 +253,12 @@ fun ItemCreationScreen(
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
         if (spoken != null) {
-            // Add to whatever is already typed instead of replacing it
+            // Append to existing text instead of overwriting it
             description = if (description.isBlank()) spoken else "$description $spoken"
         }
     }
 
+    // Launches the system speech-to-text activity, handling devices without speech support
     fun startSpeech() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
@@ -286,6 +296,7 @@ fun ItemCreationScreen(
             style = MaterialTheme.typography.headlineSmall
         )
 
+        // Media preview: looping VideoView with playback controls for videos, or thumbnail for photos
         if (mediaPath.isNotBlank()) {
             if (isVideo) {
                 AndroidView(
@@ -297,7 +308,7 @@ fun ItemCreationScreen(
                             setVideoURI(Uri.fromFile(File(mediaPath)))
                             setOnPreparedListener { mp ->
                                 mp.isLooping = true
-                                start() // Automatically plays muted or displays looped preview
+                                start() // Automatically plays looped preview
                             }
                         }
                     },
@@ -317,6 +328,7 @@ fun ItemCreationScreen(
             }
         }
 
+        // Description input with optional voice dictation
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },
@@ -328,6 +340,7 @@ fun ItemCreationScreen(
             Text("🎤 Speak description")
         }
 
+        // Optional due date & time selector
         OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
             Text(
                 dueDate?.let { "Due: ${DueDate.format(it)}" } ?: "Set due date & time (optional)"
@@ -337,13 +350,13 @@ fun ItemCreationScreen(
             TextButton(onClick = { dueDate = null }) { Text("Clear due date") }
         }
 
-        // LOCATION: filled with the nearest place/address, user can edit or tap map
+        // Location input: prefilled via GPS, editable with live geocoding, or updated by tapping the map
         OutlinedTextField(
             value = locationText,
             onValueChange = {
                 reverseGeocodeJob?.cancel()
                 locationText = it
-                userEnteredLocation = true   // the user's text wins over the automatic location
+                userEnteredLocation = true   // User-entered text takes precedence over auto-GPS
                 shouldGeocodeText = true
             },
             label = { Text("Location") },
@@ -352,6 +365,7 @@ fun ItemCreationScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
                 onSearch = {
+                    // Geocode immediately when the user presses Search on the keyboard
                     shouldGeocodeText = false
                     scope.launch { geocodeLocationText(locationText) }
                 }
@@ -371,6 +385,7 @@ fun ItemCreationScreen(
             Text("📍 Use current location")
         }
 
+        // Interactive Google Map shown once coordinates are available; tapping updates coordinates & address
         val lat = latitude
         val lon = longitude
         if (lat != null && lon != null) {
@@ -385,6 +400,7 @@ fun ItemCreationScreen(
                     userEnteredLocation = true
                     shouldGeocodeText = false
 
+                    // Use Google Maps POI name directly if available; otherwise reverse-geocode the coordinates
                     if (!poiName.isNullOrBlank()) {
                         locationText = poiName
                     } else {
@@ -404,6 +420,7 @@ fun ItemCreationScreen(
             )
         }
 
+        // Bottom action bar: Back/Retake and Save (enabled only when description is non-empty)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -429,6 +446,7 @@ fun ItemCreationScreen(
         }
     }
 
+    // Step 1 of due date selection: Material 3 date picker dialog
     if (showDatePicker) {
         val dateState = rememberDatePickerState(
             initialSelectedDateMillis = dueDate?.let { DueDate.pickerDate(it) }
@@ -438,7 +456,7 @@ fun ItemCreationScreen(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    // go on to the optional time step (or clear if no date was picked)
+                    // Proceed to the optional time step (or clear dueDate if none selected)
                     val picked = dateState.selectedDateMillis
                     if (picked == null) dueDate = null else pendingDate = picked
                     showDatePicker = false
@@ -452,7 +470,7 @@ fun ItemCreationScreen(
         }
     }
 
-    // Step 2: optional time for the chosen date
+    // Step 2 of due date selection: optional time picker for the chosen date
     val dateForTime = pendingDate
     if (dateForTime != null) {
         val (startHour, startMinute) = dueDate?.let { DueDate.timeOf(it) } ?: (9 to 0)
@@ -463,7 +481,7 @@ fun ItemCreationScreen(
         )
 
         AlertDialog(
-            onDismissRequest = { pendingDate = null }, // tapping outside keeps the old due date
+            onDismissRequest = { pendingDate = null }, // Dismissing keeps the previous due date unchanged
             title = { Text("Add a time?") },
             text = { TimePicker(state = timeState) },
             confirmButton = {
@@ -474,7 +492,7 @@ fun ItemCreationScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    dueDate = dateForTime // date only
+                    dueDate = dateForTime // Save as date-only without a specific time
                     pendingDate = null
                 }) { Text("No time") }
             }
